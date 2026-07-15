@@ -1,0 +1,40 @@
+{
+  "id": "vb-spreadsheets",
+  "slug": "vb-spreadsheets",
+  "name": "Spreadsheets",
+  "version": "1.0.0",
+  "description": "Connect and view Google Sheets, Microsoft workbooks, and Vault spreadsheet files.",
+  "author": "Carmelo Santana",
+  "visibility": "first_party",
+  "status": "published",
+  "enabledByDefault": true,
+  "distribution": "extracted",
+  "provider": "Vctrs\\Plugins\\VbSpreadsheets\\SpreadsheetsServiceProvider",
+  "engines": { "vctrbase": "^1.0.0" },
+  "uiMode": "module",
+  "ui": {
+    "entry": "dist/entry.js",
+    "nav": [{ "key": "spreadsheets", "label": "Spreadsheets", "path": "/dashboard/plugins/vb-spreadsheets/view" }],
+    "routes": [{ "route": "/dashboard/plugins/vb-spreadsheets/view", "title": "Spreadsheets" }]
+  },
+  "permissions": [
+    "spreadsheets.view.rooftop",
+    "spreadsheets.manage.rooftop",
+    "spreadsheets.admin.manage.rooftop"
+  ],
+  "nav": [
+    {
+      "key": "spreadsheets",
+      "label": "Spreadsheets",
+      "href": "/dashboard/plugins/vb-spreadsheets/view",
+      "icon": "page"
+    }
+  ],
+  "widgets": [
+    {
+      "key": "spreadsheets.connectedCount",
+      "title": "Connected spreadsheets",
+      "permission": "spreadsheets.view.rooftop"
+    }
+  ]
+}
