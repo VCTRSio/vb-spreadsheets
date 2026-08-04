@@ -4,7 +4,7 @@
   "name": "Spreadsheets",
   "version": "1.0.0",
   "description": "Connect and view Google Sheets, Microsoft workbooks, and Vault spreadsheet files.",
-  "author": "Carmelo Santana",
+  "author": "Angus Fox",
   "visibility": "first_party",
   "status": "published",
   "enabledByDefault": true,
