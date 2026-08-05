@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Support\Facades\Route;
+use Vctrs\Plugins\VbSpreadsheets\Http\Controllers\LinkTargetController;
 use Vctrs\Plugins\VbSpreadsheets\Http\Controllers\RecordAdminController;
 use Vctrs\Plugins\VbSpreadsheets\Http\Controllers\RecordController;
 
@@ -40,4 +41,14 @@ Route::middleware(['web', 'session-api'])->prefix('api/v1/spreadsheets')->name('
         ->middleware('can:spreadsheets.admin.manage.rooftop')->where('id', '[0-9a-f-]{36}')->name('records.admin.softDelete');
     Route::post('/records/{id}/admin/restore', [RecordAdminController::class, 'restore'])
         ->middleware('can:spreadsheets.admin.manage.rooftop')->where('id', '[0-9a-f-]{36}')->name('records.admin.restore');
+
+    // Cross-plugin link targets (optional seams — empty when the sibling is disabled).
+    Route::get('/link-targets/inventory', [LinkTargetController::class, 'inventory'])
+        ->middleware('can:spreadsheets.manage.rooftop')->name('link-targets.inventory');
+    Route::get('/link-targets/staff', [LinkTargetController::class, 'staff'])
+        ->middleware('can:spreadsheets.manage.rooftop')->name('link-targets.staff');
+    Route::post('/records/{id}/links', [LinkTargetController::class, 'attach'])
+        ->middleware('can:spreadsheets.manage.rooftop')->where('id', '[0-9a-f-]{36}')->name('records.links.attach');
+    Route::delete('/records/{id}/links', [LinkTargetController::class, 'detach'])
+        ->middleware('can:spreadsheets.manage.rooftop')->where('id', '[0-9a-f-]{36}')->name('records.links.detach');
 });
