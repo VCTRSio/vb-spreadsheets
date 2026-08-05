@@ -10,6 +10,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Vctrs\Plugins\VbSpreadsheets\Http\Controllers\Concerns\LinksRecords;
 use Vctrs\Plugins\VbSpreadsheets\Http\Requests\ReorderRecordsRequest;
 use Vctrs\Plugins\VbSpreadsheets\Http\Requests\StoreRecordRequest;
 use Vctrs\Plugins\VbSpreadsheets\Http\Requests\UpdateRecordRequest;
@@ -19,6 +20,8 @@ use Vctrs\Plugins\VbSpreadsheets\Services\VaultDocumentResolver;
 
 class RecordController extends Controller
 {
+    use LinksRecords;
+
     public function __construct(
         private readonly SpreadsheetSourceBuilder $sources,
         private readonly VaultDocumentResolver $vault,
@@ -56,8 +59,7 @@ class RecordController extends Controller
 
         $record = DB::transaction(function () use ($r, $ctx, $values) {
             AuditContext::tag('spreadsheets.createRecord');
-
-            return SpreadsheetRecord::create([
+            $record = SpreadsheetRecord::create([
                 'name' => $r->name,
                 'description' => $r->description,
                 'category' => $r->category,
@@ -69,7 +71,13 @@ class RecordController extends Controller
                 'display_order' => (int) ($r->displayOrder ?? 0),
                 'created_by' => $ctx->userId(),
             ]);
+
+            $this->reconcileVaultEdge($ctx, (string) $record->id, null, $values['vault_document_id']);
+
+            return $record;
         });
+
+        $this->fireRecordFeed($record, 'spreadsheets.record.connected', "Spreadsheet connected: {$record->name}", $ctx);
 
         return ApiResponse::success(['id' => $record->id]);
     }
@@ -81,10 +89,11 @@ class RecordController extends Controller
             $r->sourceType, $ctx->activeTenantType(), $ctx->activeTenantId(), $r->url, $r->vaultDocumentId,
         );
 
-        DB::transaction(function () use ($r, $id, $ctx, $values) {
+        $record = DB::transaction(function () use ($r, $id, $ctx, $values) {
             AuditContext::tag('spreadsheets.updateRecord');
 
             $record = SpreadsheetRecord::query()->whereNull('deleted_at')->lockForUpdate()->findOrFail($id);
+            $previousVaultId = $record->vault_document_id;
 
             $record->update([
                 'name' => $r->name,
@@ -100,7 +109,13 @@ class RecordController extends Controller
                 'edited_by_id' => $ctx->userId(),
                 'edit_count' => $record->edit_count + 1,
             ]);
+
+            $this->reconcileVaultEdge($ctx, (string) $record->id, $previousVaultId, $values['vault_document_id']);
+
+            return $record;
         });
+
+        $this->fireRecordFeed($record, 'spreadsheets.record.updated', "Spreadsheet updated: {$record->name}", $ctx);
 
         return ApiResponse::success(['id' => $id]);
     }
@@ -119,6 +134,8 @@ class RecordController extends Controller
                 'deleted_by_id' => $uid,
                 'delete_reason' => $r->input('reason'),
             ]);
+
+            $this->unlinkAllEdges(app(TenantContext::class), (string) $record->id);
         });
 
         return ApiResponse::success(['id' => $id]);
