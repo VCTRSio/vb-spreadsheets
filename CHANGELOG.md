@@ -2,6 +2,39 @@
 
 All notable changes to Spreadsheets are documented here.
 
+## [1.1.0] - 2026-08-05
+
+### Added
+- Cross-plugin linking via the host `App\Support\EntityReferenceService` edge
+  primitive, using a plugin-local relation vocabulary (`SpreadsheetsRelation`):
+  - A `vault.document` **evidence** edge mirrored from a record's
+    `vault_document_id` — reconciled on connect/update and cleared on
+    soft-delete (`LinksRecords` trait).
+  - **inventory-vehicle** (`about`) and **staff-steward** (`stewarded_by`)
+    category-level tags through guarded, optional sibling directory seams
+    (`InventoryDirectory` keyed on VIN, `StaffDirectory` keyed on employee id):
+    picker endpoints `GET /link-targets/inventory|staff` and assign/unassign
+    `POST`/`DELETE /records/{id}/links` (`LinkTargetController`). Endpoints
+    degrade to an empty list when the sibling plugin is disabled.
+- Resolved `links` on the records read: `GET /records` rows now each carry a
+  `links: [{targetType, targetId, relation, label}]` array, resolved live at
+  read time via a single batched `resolveManyForSources` lookup plus guarded
+  per-seam label resolution (`label` is null when the resolving sibling is
+  unavailable — no name-cache drift).
+- `FeedEventRequested` emission on record connect and update (best-effort; the
+  feed plugin's listener is the sole consumer, a no-op when absent).
+- Widget drill-through: the "Connected spreadsheets" dashboard widget links to
+  the plugin view via a manifest `route`.
+- UI (`ui/entry.tsx`): RecordForm inventory/staff tag sections with removable
+  chips (shown only when editing an existing record; hidden when a picker is
+  empty) and Viewer link badges.
+
+### Changed
+- The `GET /records` response now carries a `links` array on each record (purely
+  additive — all existing fields are unchanged). The denormalized
+  `vault_document_id` column is retained as the source of truth; the evidence
+  edge is written alongside it.
+
 ## [1.0.0] - 2026-07-15
 
 ### Added
