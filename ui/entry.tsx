@@ -21,6 +21,15 @@ type PluginModule = {
   mount(el: HTMLElement, host: Host, props: any): (() => void) | void;
 };
 
+// One resolved cross-plugin edge on a record (from GET /records). `label` is null when
+// the resolving directory seam is unavailable (e.g. the sibling plugin is disabled).
+interface LinkEntry {
+  targetType: string;
+  targetId: string;
+  relation: string;
+  label: string | null;
+}
+
 interface SpreadsheetRecord {
   id: string;
   name: string;
@@ -32,6 +41,7 @@ interface SpreadsheetRecord {
   vault_document_id: string | null;
   display_order: number;
   updated_at: string | null;
+  links?: LinkEntry[];
 }
 
 interface VaultDocument {
@@ -54,6 +64,55 @@ const SOURCE_LABELS: Record<string, string> = {
 function sourceLabel(sourceType: string): string {
   return SOURCE_LABELS[sourceType] ?? 'Spreadsheet';
 }
+
+// ── Cross-plugin link vocabulary (mirrors src/Support/SpreadsheetsRelation.php) ────
+// Each user-taggable kind: its picker route + list shape, the targetType/relation the
+// server assigns, and how to read {id,label} off a picker option and off an edge.
+type TagKind = {
+  kind: 'inventory' | 'staff';
+  path: string;
+  targetType: string;
+  relation: string;
+  listKey: string;
+  optionId: (o: any) => string;
+  optionLabel: (o: any) => string;
+  title: string;
+  icon: string;
+  placeholder: string;
+};
+
+const TAG_KINDS: TagKind[] = [
+  {
+    kind: 'inventory',
+    path: '/link-targets/inventory',
+    targetType: 'inventory.vehicle',
+    relation: 'about',
+    listKey: 'vehicles',
+    optionId: (o) => o.vin,
+    optionLabel: (o) => o.label ?? o.vin,
+    title: 'Linked inventory',
+    icon: '🚗',
+    placeholder: 'Link a vehicle…',
+  },
+  {
+    kind: 'staff',
+    path: '/link-targets/staff',
+    targetType: 'staff.employee',
+    relation: 'stewarded_by',
+    listKey: 'employees',
+    optionId: (o) => o.id,
+    optionLabel: (o) => o.display_name ?? o.id,
+    title: 'Steward',
+    icon: '👤',
+    placeholder: 'Link a steward…',
+  },
+];
+
+// targetType → the emoji/icon glyph shown on its Viewer badge.
+const LINK_ICON: Record<string, string> = {
+  'inventory.vehicle': '🚗',
+  'staff.employee': '👤',
+};
 
 function fmtDate(v?: string | null): string {
   if (!v) return '—';
@@ -176,6 +235,31 @@ const plugin: PluginModule = {
       return R.createElement(Badge, { variant: 'outline' }, sourceLabel(sourceType));
     }
 
+    // Resolved cross-plugin links as small badges. A null/empty label carries no display
+    // info (its seam is unavailable) → skip it rather than render a raw id.
+    function LinkBadges({ links }: { links?: LinkEntry[] }) {
+      const visible = (links ?? []).filter((l) => l.label != null && l.label !== '');
+      if (visible.length === 0) return null;
+      return R.createElement(
+        'div',
+        { 'data-testid': 'spreadsheets-link-badges', style: { display: 'flex', flexWrap: 'wrap', gap: 6, margin: '8px 0' } },
+        visible.map((l, i) =>
+          R.createElement(
+            Badge,
+            { key: l.targetType + '|' + l.targetId + '|' + i, variant: 'secondary' },
+            R.createElement(
+              'span',
+              { style: { display: 'inline-flex', alignItems: 'center', gap: 4 } },
+              l.targetType === 'vault.document'
+                ? R.createElement(IconFileSpreadsheet, { size: 12 })
+                : R.createElement('span', { 'aria-hidden': true }, LINK_ICON[l.targetType] ?? '🔗'),
+              l.label,
+            ),
+          ),
+        ),
+      );
+    }
+
     // ── Viewer (was Spreadsheets/Index) ──────────────────────────────────────────
     function Viewer({ records, nav }: { records: SpreadsheetRecord[]; nav: (v: View) => void }) {
       const [activeId, setActiveId] = R.useState<string>('');
@@ -261,6 +345,7 @@ const plugin: PluginModule = {
             'div',
             { key: active.id, 'data-testid': 'spreadsheets-active' },
             active.description && R.createElement('p', { style: { fontSize: 14, opacity: 0.7, marginBottom: 8 } }, active.description),
+            R.createElement(LinkBadges, { links: active.links }),
             active.embed_url
               ? R.createElement('iframe', {
                   src: active.embed_url,
@@ -314,7 +399,12 @@ const plugin: PluginModule = {
                   R.createElement(
                     'tr',
                     { key: r.id, 'data-testid': 'spreadsheets-row', style: { borderTop: '1px solid rgba(128,128,128,0.2)' } },
-                    R.createElement('td', { style: { padding: 12, fontWeight: 500 } }, r.name),
+                    R.createElement(
+                      'td',
+                      { style: { padding: 12, fontWeight: 500 } },
+                      r.name,
+                      R.createElement(LinkBadges, { links: r.links }),
+                    ),
                     R.createElement('td', { style: { padding: 12 } }, R.createElement(SourceBadge, { sourceType: r.source_type })),
                     R.createElement('td', { style: { padding: 12, opacity: 0.7 } }, r.category ?? '—'),
                     R.createElement('td', { style: { padding: 12, opacity: 0.7, whiteSpace: 'nowrap' } }, fmtDate(r.updated_at)),
@@ -333,11 +423,13 @@ const plugin: PluginModule = {
       vaultDocuments,
       onSaved,
       onCancel,
+      onLinksChanged,
     }: {
       initial?: SpreadsheetRecord;
       vaultDocuments: VaultDocument[];
       onSaved: () => void;
       onCancel?: () => void;
+      onLinksChanged?: () => void;
     }) {
       const [name, setName] = R.useState(initial?.name ?? '');
       const [sourceType, setSourceType] = R.useState(initial?.source_type ?? 'google_sheet');
@@ -388,6 +480,88 @@ const plugin: PluginModule = {
       function fieldError(key: string) {
         const e = fieldErrors[key];
         return e && e.length ? R.createElement('p', { style: { fontSize: 12, color: 'crimson', marginTop: 4 } }, e[0]) : null;
+      }
+
+      // One inventory/staff tag section. Rendered only in edit mode (a record id exists).
+      // Fetches its picker list; HIDDEN entirely when that list is empty (seam unavailable).
+      // Current tags = the record's `links` filtered by this kind's relation, shown as
+      // removable chips. Add/remove hits POST/DELETE then re-fetches the records query.
+      function TagSection({ cfg }: { cfg: TagKind }) {
+        const { data } = useQuery<Record<string, any[]>>(cfg.path, []);
+        const options: any[] = (data && data[cfg.listKey]) || [];
+        const [busy, setBusy] = R.useState(false);
+        const [tagError, setTagError] = R.useState<string | null>(null);
+
+        if (options.length === 0) return null; // seam unavailable → hide the whole section.
+
+        const current = (initial?.links ?? []).filter((l) => l.relation === cfg.relation);
+
+        function mutate(p: Promise<unknown>) {
+          setBusy(true);
+          setTagError(null);
+          p.then(() => onLinksChanged && onLinksChanged())
+            .catch((e: any) => setTagError(e?.response?.data?.error ?? String(e)))
+            .finally(() => setBusy(false));
+        }
+        function add(targetId: string) {
+          if (!targetId || busy) return;
+          mutate(api.post('/records/' + initial!.id + '/links', { targetType: cfg.targetType, targetId }));
+        }
+        function remove(targetId: string) {
+          if (busy) return;
+          mutate(api.delete('/records/' + initial!.id + '/links', { data: { targetType: cfg.targetType, targetId } }));
+        }
+
+        return R.createElement(
+          'div',
+          { 'data-testid': 'tag-section-' + cfg.kind },
+          R.createElement('label', { style: labelStyle }, cfg.title),
+          current.length > 0 &&
+            R.createElement(
+              'div',
+              { style: { display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 6 } },
+              current.map((l) =>
+                R.createElement(
+                  'span',
+                  {
+                    key: l.targetId,
+                    'data-testid': 'tag-chip-' + cfg.kind,
+                    style: { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, border: '1px solid rgba(128,128,128,0.4)', borderRadius: 999, padding: '2px 8px' },
+                  },
+                  R.createElement('span', { 'aria-hidden': true }, cfg.icon),
+                  l.label ?? l.targetId,
+                  R.createElement(
+                    'button',
+                    {
+                      type: 'button',
+                      'aria-label': 'Remove ' + (l.label ?? l.targetId),
+                      disabled: busy,
+                      onClick: () => remove(l.targetId),
+                      style: { border: 'none', background: 'transparent', cursor: 'pointer', fontSize: 14, lineHeight: 1, padding: 0 },
+                    },
+                    '×',
+                  ),
+                ),
+              ),
+            ),
+          R.createElement(
+            'select',
+            {
+              'data-testid': 'link-select-' + cfg.kind,
+              value: '',
+              disabled: busy,
+              onChange: (e: any) => {
+                const v = e.target.value;
+                e.target.value = '';
+                add(v);
+              },
+              style: inputStyle,
+            },
+            R.createElement('option', { value: '' }, cfg.placeholder),
+            options.map((o) => R.createElement('option', { key: cfg.optionId(o), value: cfg.optionId(o) }, cfg.optionLabel(o))),
+          ),
+          tagError && R.createElement('p', { style: { fontSize: 12, color: 'crimson', marginTop: 4 } }, tagError),
+        );
       }
 
       return R.createElement(
@@ -458,6 +632,8 @@ const plugin: PluginModule = {
           R.createElement('textarea', { rows: 3, value: description, onChange: (e: any) => setDescription(e.target.value), style: { ...inputStyle, resize: 'vertical' } }),
         ),
         formError && R.createElement('p', { style: { fontSize: 13, color: 'crimson' } }, formError),
+        // Cross-plugin tag sections — only once the record exists (an id to link against).
+        isEdit && TAG_KINDS.map((cfg) => R.createElement(TagSection, { key: cfg.kind, cfg })),
         R.createElement(
           'div',
           { style: { display: 'flex', gap: 8 } },
@@ -477,6 +653,15 @@ const plugin: PluginModule = {
 
       const [editing, setEditing] = R.useState<SpreadsheetRecord | null>(null);
       const [actionError, setActionError] = R.useState<string | null>(null);
+
+      // After a links refetch, re-point `editing` at the fresh record (same id → the form
+      // does not remount, so field state is preserved but its `links` prop updates).
+      R.useEffect(() => {
+        if (!editing) return;
+        const fresh = records.find((r) => r.id === editing.id);
+        if (fresh && fresh !== editing) setEditing(fresh);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+      }, [recData]);
 
       function afterSave() {
         setEditing(null);
@@ -563,6 +748,7 @@ const plugin: PluginModule = {
                 vaultDocuments,
                 onSaved: afterSave,
                 onCancel: editing ? () => setEditing(null) : undefined,
+                onLinksChanged: () => setReload((n) => n + 1),
               }),
             ),
           ),
