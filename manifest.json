@@ -34,7 +34,8 @@
     {
       "key": "spreadsheets.connectedCount",
       "title": "Connected spreadsheets",
-      "permission": "spreadsheets.view.rooftop"
+      "permission": "spreadsheets.view.rooftop",
+      "route": "/dashboard/plugins/vb-spreadsheets/view"
     }
   ]
 }

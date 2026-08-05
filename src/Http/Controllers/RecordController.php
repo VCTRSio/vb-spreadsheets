@@ -5,6 +5,7 @@ namespace Vctrs\Plugins\VbSpreadsheets\Http\Controllers;
 use App\Audit\AuditContext;
 use App\Http\Controllers\Controller;
 use App\Support\ApiResponse;
+use App\Support\EntityReferenceService;
 use App\Support\TenantContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -17,6 +18,7 @@ use Vctrs\Plugins\VbSpreadsheets\Http\Requests\UpdateRecordRequest;
 use Vctrs\Plugins\VbSpreadsheets\Models\SpreadsheetRecord;
 use Vctrs\Plugins\VbSpreadsheets\Services\SpreadsheetSourceBuilder;
 use Vctrs\Plugins\VbSpreadsheets\Services\VaultDocumentResolver;
+use Vctrs\Plugins\VbSpreadsheets\Support\SpreadsheetsRelation;
 
 class RecordController extends Controller
 {
@@ -33,7 +35,31 @@ class RecordController extends Controller
      */
     public function index(): JsonResponse
     {
-        return ApiResponse::success(['records' => $this->activeRecords()]);
+        $ctx = app(TenantContext::class);
+        $records = SpreadsheetRecord::query()
+            ->whereNull('deleted_at')
+            ->orderBy('display_order')->orderBy('name')
+            ->get();
+
+        $ids = $records->pluck('id')->map(fn ($v) => (string) $v)->all();
+        $edgeMap = app(EntityReferenceService::class)->resolveManyForSources(
+            $ctx->activeTenantType(), $ctx->activeTenantId(), SpreadsheetsRelation::SOURCE_TYPE, $ids,
+        );
+
+        $labelCache = [];
+        $out = $records->map(function ($rec) use ($edgeMap, $ctx, &$labelCache) {
+            $row = $rec->toArray();
+            $row['links'] = array_map(fn (array $edge): array => [
+                'targetType' => $edge['target_type'],
+                'targetId' => $edge['target_id'],
+                'relation' => $edge['relation'],
+                'label' => $this->resolveLinkLabel($edge, $ctx, $labelCache),
+            ], $edgeMap[(string) $rec->id] ?? []);
+
+            return $row;
+        })->all();
+
+        return ApiResponse::success(['records' => $out]);
     }
 
     /**
@@ -181,14 +207,5 @@ class RecordController extends Controller
         });
 
         return ApiResponse::success(['reordered' => count($order)]);
-    }
-
-    private function activeRecords()
-    {
-        return SpreadsheetRecord::query()
-            ->whereNull('deleted_at')
-            ->orderBy('display_order')
-            ->orderBy('name')
-            ->get();
     }
 }

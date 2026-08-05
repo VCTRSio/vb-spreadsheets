@@ -7,6 +7,9 @@ namespace Vctrs\Plugins\VbSpreadsheets\Http\Controllers\Concerns;
 use App\Events\FeedEventRequested;
 use App\Support\EntityReferenceService;
 use App\Support\TenantContext;
+use Vctrs\Plugins\InventoryHub\InventoryDirectory;
+use Vctrs\Plugins\StaffHub\StaffDirectory;
+use Vctrs\Plugins\Vault\VaultDirectory;
 use Vctrs\Plugins\VbSpreadsheets\Models\SpreadsheetRecord;
 use Vctrs\Plugins\VbSpreadsheets\Support\SpreadsheetsRelation;
 
@@ -44,6 +47,41 @@ trait LinksRecords
         foreach ($refs->forSource($tt, $tid, SpreadsheetsRelation::SOURCE_TYPE, $recordId) as $edge) {
             $refs->unlink($tt, $tid, SpreadsheetsRelation::SOURCE_TYPE, $recordId, $edge['target_type'], $edge['target_id'], $edge['relation']);
         }
+    }
+
+    /**
+     * Resolve an edge's display label via the optional directory seams. Guarded —
+     * returns null when the seam is unavailable or the target is gone. Accepts a
+     * per-request cache array (by "type|id") so repeated targets resolve once.
+     *
+     * @param  array{target_type: string, target_id: string, relation: string}  $edge
+     * @param  array<string, ?string>  $cache
+     */
+    protected function resolveLinkLabel(array $edge, TenantContext $ctx, array &$cache): ?string
+    {
+        $key = $edge['target_type'].'|'.$edge['target_id'];
+        if (array_key_exists($key, $cache)) {
+            return $cache[$key];
+        }
+        $tt = $ctx->activeTenantType();
+        $tid = $ctx->activeTenantId();
+        $label = null;
+
+        if ($edge['target_type'] === SpreadsheetsRelation::VAULT_TARGET_TYPE
+            && class_exists(VaultDirectory::class) && app()->bound(VaultDirectory::class)) {
+            $doc = app(VaultDirectory::class)->lookup($tt, $tid, $edge['target_id']);
+            $label = $doc['title'] ?? null;
+        } elseif ($edge['target_type'] === SpreadsheetsRelation::INVENTORY_TARGET_TYPE
+            && class_exists(InventoryDirectory::class) && app()->bound(InventoryDirectory::class)) {
+            $v = app(InventoryDirectory::class)->lookupByVin($tt, $tid, $edge['target_id']);
+            $label = $v ? (trim(implode(' ', array_filter([$v['year'] ?? null, $v['make'] ?? null, $v['model'] ?? null, $v['trim'] ?? null]))) ?: ($v['vin'] ?? null)) : null;
+        } elseif ($edge['target_type'] === SpreadsheetsRelation::STAFF_TARGET_TYPE
+            && class_exists(StaffDirectory::class) && app()->bound(StaffDirectory::class)) {
+            $emp = app(StaffDirectory::class)->lookup($tt, $tid, $edge['target_id']);
+            $label = $emp['display_name'] ?? null;
+        }
+
+        return $cache[$key] = $label;
     }
 
     /**
