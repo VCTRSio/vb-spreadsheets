@@ -55,7 +55,7 @@ it('resolves links (vault + inventory + staff) on the records read', function ()
     });
     app()->instance(StaffDirectory::class, new class extends StaffDirectory {
         public function listAssignable(string $t, string $i, ?string $d = null, ?string $s = null, int $l = 100): array { return [['id' => 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'display_name' => 'Sam Steward', 'department_name' => 'Ops']]; }
-        public function lookup(string $t, string $i, string $id): ?array { return ['id' => $id, 'display_name' => 'Sam Steward', 'department_name' => 'Ops']; }
+        public function lookup(string $t, string $i, string $id, bool $includePii = false): ?array { return ['id' => $id, 'display_name' => 'Sam Steward', 'department_name' => 'Ops']; }
     });
 
     $recordId = (string) $this->actingAs($user)->postJson('/api/v1/spreadsheets/records', [

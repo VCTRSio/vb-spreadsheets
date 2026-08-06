@@ -2,6 +2,18 @@
 
 All notable changes to Spreadsheets are documented here.
 
+## [1.1.2] - 2026-08-06
+
+### Changed
+- `VaultDocumentResolver` now reads every vault document through the core
+  `Vctrs\Plugins\Vault\VaultDirectory::resolveContent` seam and drops its direct
+  `Vctrs\Plugins\Vault\Models\{Document, DocumentVersion}` imports — the plugin no
+  longer touches vault's Eloquent models. Behavior, messages, and the spreadsheet
+  MIME allowlist (incl. the T2B-12 QOL divergence) are unchanged. Note: the
+  eligible-documents picker now does a bounded N+1 (one `resolveContent` per
+  candidate, list capped at ≤100 by the seam) to recover each candidate's MIME,
+  since the list seam omits it; a future batch-mime seam could remove it.
+
 ## [1.1.1] - 2026-08-05
 
 ### Fixed

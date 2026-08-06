@@ -34,7 +34,7 @@ function shFakeStaff(): void
             return [['id' => 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'display_name' => 'Sam Steward', 'department_name' => 'Ops']];
         }
 
-        public function lookup(string $tenantType, string $tenantId, string $id): ?array
+        public function lookup(string $tenantType, string $tenantId, string $id, bool $includePii = false): ?array
         {
             return ['id' => $id, 'display_name' => 'Sam Steward', 'department_name' => 'Ops'];
         }
