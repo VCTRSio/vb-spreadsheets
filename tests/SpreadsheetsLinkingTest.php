@@ -93,3 +93,26 @@ it('unlinks all edges when a record is soft-deleted', function () {
     $this->actingAs($user)->deleteJson("/api/v1/spreadsheets/records/{$recordId}")->assertOk();
     expect(shRecordEdges($recordId))->toBe([]);
 });
+
+it('re-creates the vault evidence edge when a soft-deleted record is restored', function () {
+    $user = shFeatureUser();
+    shFakeVaultResolver();
+    $vaultId = (string) Str::uuid();
+    $recordId = (string) $this->actingAs($user)->postJson('/api/v1/spreadsheets/records', [
+        'name' => 'Sheet', 'sourceType' => 'vault_excel', 'vaultDocumentId' => $vaultId,
+    ])->json('data.id');
+
+    // Soft-delete drops every edge (unlinkAllEdges)…
+    $this->actingAs($user)->deleteJson("/api/v1/spreadsheets/records/{$recordId}")->assertOk();
+    expect(shRecordEdges($recordId))->toBe([]);
+
+    // …and admin restore re-links the vault.document 'evidence' edge from the
+    // retained vault_document_id column.
+    $this->actingAs($user)->postJson("/api/v1/spreadsheets/records/{$recordId}/admin/restore")->assertOk();
+
+    $edges = shRecordEdges($recordId);
+    expect($edges)->toHaveCount(1)
+        ->and($edges[0]['target_type'])->toBe('vault.document')
+        ->and($edges[0]['target_id'])->toBe($vaultId)
+        ->and($edges[0]['relation'])->toBe(SpreadsheetsRelation::EVIDENCE);
+});

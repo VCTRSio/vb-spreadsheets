@@ -111,3 +111,31 @@ it('rejects an unknown targetType', function () {
         'targetType' => 'customer.person', 'targetId' => 'x',
     ])->assertStatus(422);
 });
+
+it('rejects an attach when the sibling seam is unavailable', function () {
+    $user = shFeatureUser();
+    $recordId = shMakeRecord($user);
+
+    // Reproduce the "sibling plugin not enabled" state: with inventory-hub disabled
+    // its ServiceProvider never binds InventoryDirectory, so app()->bound(...) is false.
+    // (This harness has inventory-hub in-tree, so we unbind it explicitly.) attach must
+    // then refuse the edge (422) rather than create one whose label can never resolve.
+    app()->offsetUnset(InventoryDirectory::class);
+
+    $this->actingAs($user)->postJson("/api/v1/spreadsheets/records/{$recordId}/links", [
+        'targetType' => 'inventory.vehicle', 'targetId' => '1HGCM82633A004352',
+    ])->assertStatus(422);
+
+    $ctx = app(TenantContext::class);
+    expect(app(EntityReferenceService::class)->forSource($ctx->activeTenantType(), $ctx->activeTenantId(), SpreadsheetsRelation::SOURCE_TYPE, $recordId))->toBe([]);
+});
+
+it('returns 404 when detaching a link from an unknown record id', function () {
+    $user = shFeatureUser();
+    shFakeInventory();
+    $missing = '00000000-0000-4000-8000-000000000000';
+
+    $this->actingAs($user)->deleteJson("/api/v1/spreadsheets/records/{$missing}/links", [
+        'targetType' => 'inventory.vehicle', 'targetId' => '1HGCM82633A004352',
+    ])->assertStatus(404);
+});

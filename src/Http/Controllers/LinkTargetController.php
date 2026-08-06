@@ -34,6 +34,16 @@ class LinkTargetController extends Controller
         return class_exists(StaffDirectory::class) && app()->bound(StaffDirectory::class);
     }
 
+    /** Is the sibling directory seam that resolves this target type bound & available? */
+    private function seamAvailableFor(string $targetType): bool
+    {
+        return match ($targetType) {
+            SpreadsheetsRelation::INVENTORY_TARGET_TYPE => $this->inventoryAvailable(),
+            SpreadsheetsRelation::STAFF_TARGET_TYPE => $this->staffAvailable(),
+            default => false,
+        };
+    }
+
     public function inventory(Request $request): JsonResponse
     {
         if (! $this->inventoryAvailable()) {
@@ -65,6 +75,9 @@ class LinkTargetController extends Controller
     public function attach(Request $request, string $id): JsonResponse
     {
         [$targetType, $targetId] = $this->validated($request);
+        // Refuse to create an edge whose sibling seam is unavailable: its label would
+        // never resolve (the picker UI hides these, but a direct API call could reach here).
+        abort_unless($this->seamAvailableFor($targetType), 422, 'The linked directory is unavailable.');
         $ctx = app(TenantContext::class);
         SpreadsheetRecord::query()->whereNull('deleted_at')->findOrFail($id);
 
@@ -84,6 +97,9 @@ class LinkTargetController extends Controller
     {
         [$targetType, $targetId] = $this->validated($request);
         $ctx = app(TenantContext::class);
+        // Symmetry with attach(): validate the record exists (tenant-scoped) so a bad
+        // id returns 404 rather than silently no-op'ing the unlink.
+        SpreadsheetRecord::query()->whereNull('deleted_at')->findOrFail($id);
 
         DB::transaction(function () use ($ctx, $id, $targetType, $targetId) {
             app(EntityReferenceService::class)->unlink(

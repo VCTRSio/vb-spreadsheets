@@ -2,6 +2,25 @@
 
 All notable changes to Spreadsheets are documented here.
 
+## [1.1.1] - 2026-08-05
+
+### Fixed
+- Restoring a soft-deleted record now re-creates its `vault.document` **evidence**
+  edge from the retained `vault_document_id` column (soft-delete's `unlinkAllEdges`
+  had removed it and the base restore only cleared `deleted_at`, so the record came
+  back edge-less). `RecordAdminController::restore` re-links via the idempotent
+  `reconcileVaultEdge` helper. Limitation: the **inventory** (`about`) and **staff**
+  (`stewarded_by`) tag edges are NOT recoverable on restore — their only store was
+  the edge rows themselves (no retained source column on the record), so once
+  soft-delete removed them there is nothing to reconstruct from; re-tag via the link
+  pickers.
+- `DELETE /records/{id}/links` (detach) now validates the record exists
+  (tenant-scoped) and returns **404** for an unknown id, matching `attach`'s behavior
+  instead of silently no-op'ing.
+- `POST /records/{id}/links` (attach) now returns **422** when the target's sibling
+  directory seam is unavailable, rather than creating an edge whose label can never
+  resolve (the picker UI already hides these, but a direct API call could reach it).
+
 ## [1.1.0] - 2026-08-05
 
 ### Added

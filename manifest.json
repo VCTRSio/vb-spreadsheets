@@ -2,7 +2,7 @@
   "id": "vb-spreadsheets",
   "slug": "vb-spreadsheets",
   "name": "Spreadsheets",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Connect and view Google Sheets, Microsoft workbooks, and Vault spreadsheet files.",
   "author": "Angus Fox",
   "visibility": "first_party",
